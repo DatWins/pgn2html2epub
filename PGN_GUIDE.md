@@ -104,7 +104,9 @@ where each phase starts, then its name, separated by commas:
 ```
 
 Each phase becomes a heading like *Middlegame (moves 13–20)*, a link in
-Contents and an EPUB chapter. Without the tag, answer **Y** to the phases
+Contents and an EPUB chapter. In a file with several games, each game is
+split on its own and the phases appear as sub-headings inside that game
+(give a game its own `[Phases]` line to change only that game). Without the tag, answer **Y** to the phases
 question in `make_game.bat` (or add `--phases`) to use the standard split:
 Opening 1–5, Transition to middlegame 6–11, Middlegame 12–19, Transition to
 endgame 20–29, Endgame 30+. Your own `{ ## ... }` headings always win.

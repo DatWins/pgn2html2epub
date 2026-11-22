@@ -497,7 +497,8 @@ class Writer:
         self.n_mistakes = 0
         self.last_main = None
         self.final_images = []
-        self.phases = getattr(tree, "phases", [])
+        self.phases_by_root = getattr(tree, "phases_by_root", {})
+        self.phases = self.phases_by_root.get(tree.root, []) if n_games == 1 else []
         self.phase_at = 0
         self.n_critical = 0
         self.has_speakers = bool(SPEAKER_SPLIT.search(" ".join(v for k, v in _walk(main) if k == "c")))
@@ -672,8 +673,14 @@ class Writer:
 
     def build(self):
         out = self.out
-        mains = [v for k, v in self.main if k == "m"]
-        self.phase_end = int(self.t.nodes[self.t.nodes[mains[-1]]["parent"]]["fen"].split()[5]) if mains else 0
+        # the last move number of each game, so the last phase heading can say "moves 20-23"
+        self.game_end, root = {}, self.t.root
+        for k, v in self.main:
+            if k == "h":
+                root = v[1]
+            elif k == "m":
+                self.game_end[root] = int(self.t.nodes[self.t.nodes[v]["parent"]]["fen"].split()[5])
+        self.phase_end = self.game_end.get(self.t.root, 0)
         out.append(self.header())
         out.append('<section id="intro">')
         run, lines, sec = [], [], 0
@@ -704,6 +711,8 @@ class Writer:
                 self.close_answer()
                 self.maybe_final()
                 name, root, gt = val
+                self.phases, self.phase_at = self.phases_by_root.get(root, []), 0
+                self.phase_end = self.game_end.get(root, 0)
                 shown = no_emoji(name) if self.mode == "epub" else name
                 sid = f"s{sec}"
                 sec += 1
@@ -751,10 +760,13 @@ class Writer:
                     flush_run()
                     flush_lines()
                     self.close_answer()
-                    sid = f"s{sec}"
-                    sec += 1
-                    out.append(f'</section><section id="{sid}"><h2>{esc(title)}</h2>')
-                    self.toc.append((sid, title))
+                    if self.n_games == 1:                     # one game: each phase is a chapter
+                        sid = f"s{sec}"
+                        sec += 1
+                        out.append(f'</section><section id="{sid}"><h2>{esc(title)}</h2>')
+                        self.toc.append((sid, title))
+                    else:                                     # a collection: a sub-heading inside the game
+                        out.append(f'<h3 class="phase">{esc(title)}</h3>')
                     self.phase_at += 1
             if kind == "m":
                 flush_lines()
@@ -875,6 +887,7 @@ figure.crit figcaption.sfh,figure.fincard figcaption.sfh{color:var(--main,#1f4fa
 .sfg{color:#1b7a2e;font-weight:700}.sfr{color:#b00020;font-weight:700}
 :root[data-theme="dark"] .sfg{color:#6fd08a}:root[data-theme="dark"] .sfr,:root[data-theme="dark"] figure.sfcard figcaption.sfh{color:#ff7b8a}
 .answer-wrap{margin:.6em 0 1.2em}
+main h3.phase{font-family:system-ui,"Segoe UI",sans-serif;font-size:.85em;letter-spacing:.03em;text-transform:uppercase;color:var(--main,#1f4fa3);margin:1.8em 0 .4em;padding-bottom:4px;border-bottom:1px solid var(--line,#ddd)}
 button.reveal{font:600 .8em system-ui,"Segoe UI",sans-serif;padding:8px 16px;border-radius:8px;border:1.5px solid var(--main,#1f4fa3);background:transparent;color:var(--main,#1f4fa3);cursor:pointer}
 </style>
 """
@@ -907,6 +920,7 @@ p.ml { margin: .6em 0 .3em; }
 .sfg { color: #1b7a2e; font-weight: bold; }
 .sfr { color: #b00020; font-weight: bold; }
 .card ol { margin: 4px 0 8px 20px; padding: 0; }
+h3.phase { font: bold 1em system-ui, sans-serif; color: #1f4fa3; margin: 1.2em 0 .3em; border-bottom: 1px solid #ccc; }
 .anslabel { font: bold .8em system-ui, sans-serif; text-transform: uppercase; color: #555; letter-spacing: .05em; margin: .6em 0 0; }
 p.result { font-weight: bold; text-align: center; }
 @media print { body { font-size: 11pt; } }
@@ -1103,6 +1117,7 @@ p.result{font-weight:bold;font-size:1.2em;text-align:center}
 .sfinfo{font-family:sans-serif;font-size:.85em;text-align:left;margin:.4em 0}
 .sfinfo p{margin:.25em 0}
 .anslabel{font-family:sans-serif;font-weight:bold;font-size:.85em;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:.8em 0 0}
+h3.phase{font-family:sans-serif;font-size:1.05em;color:#1f4fa3;margin:1.2em 0 .3em;border-bottom:1px solid #ccc}
 .sfg{color:#1b7a2e;font-weight:bold}.sfr{color:#b00020;font-weight:bold}
 """
 
@@ -1267,12 +1282,22 @@ def main():
             print(f"  ({len(errors) - 1} more problem(s) after it, often caused by the first one)")
         sys.exit(1)
     moves = sum(1 for x in tree.nodes.values() if x["parent"])   # before Stockfish adds its lines
-    tree.phases = []
-    if len(games) == 1:
-        has_own = any(k == "c" and "##" in v for k, v in mainline)
-        spec = nice(tags.get("Phases")) or phases
-        if spec and not has_own:                     # your own { ## headings } always win
-            tree.phases = parse_phases(spec)
+    # phases: per game, from its [Phases] tag or --phases; your own { ## headings } always win
+    tree.phases_by_root = {}
+    segments, cur = [], None
+    for k, v in mainline:
+        if k == "h":
+            cur = [v[1], v[2], False]
+            segments.append(cur)
+        elif cur is None:
+            cur = [tree.root, games[0][0], False]
+            segments.append(cur)
+        if k == "c" and "##" in v:
+            cur[2] = True
+    for root, gtags, has_own in segments:
+        spec = nice(gtags.get("Phases")) or phases
+        if spec and not has_own:
+            tree.phases_by_root[root] = parse_phases(spec)
     tree.sf, tree.sf_final = {}, {}
     if use_sf:
         engine_path = find_stockfish(sf_path)

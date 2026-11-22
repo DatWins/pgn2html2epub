@@ -74,7 +74,7 @@ choice /c YN /n /m "Add Stockfish mistake diagrams? It takes a few minutes. [Y/N
 if errorlevel 2 (set "SF=") else (set "SF=--stockfish")
 echo.
 set "PH="
-choice /c YN /n /m "Split a single game into phases (Opening, Middlegame, Endgame...)? [Y/N] "
+choice /c YN /n /m "Split each game into phases (Opening, Middlegame, Endgame...)? [Y/N] "
 if errorlevel 2 (set "PH=") else (set "PH=--phases")
 echo.
 

@@ -77,7 +77,8 @@ were added to O'Kelly – Miles without saying so, and the user noticed.
   depth+4; PV (10 plies, others 6) is added to the tree as side lines so it's
   clickable; card shows eval + verdict() words + material_text() + lines,
   placed before the result.
-- Phases (single games only): `[Phases "1 Opening, 13 Middlegame, ..."]` tag,
+- Phases (per game via tree.phases_by_root; one game = h2 sections/TOC,
+  collections = h3.phase sub-headings inside each game): `[Phases "1 Opening, 13 Middlegame, ..."]` tag,
   or `--phases` for DEFAULT_PHASES (1/6/12/20/30). Headings show the move
   range, clipped to the game's last move. Skipped if the PGN has `##` headings.
   Fixed numbers are only a rough guide - suggest a per-game Phases tag.
