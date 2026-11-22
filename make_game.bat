@@ -73,14 +73,18 @@ set "SF="
 choice /c YN /n /m "Add Stockfish mistake diagrams? It takes a few minutes. [Y/N] "
 if errorlevel 2 (set "SF=") else (set "SF=--stockfish")
 echo.
+set "PH="
+choice /c YN /n /m "Split a single game into phases (Opening, Middlegame, Endgame...)? [Y/N] "
+if errorlevel 2 (set "PH=") else (set "PH=--phases")
+echo.
 
-%PY% make_game.py "!PGN!" !SF! --open
+%PY% make_game.py "!PGN!" !SF! !PH! --open
 if errorlevel 1 (
     echo.
     echo Something went wrong - see the message above.
 ) else (
     echo.
-    echo Done. The web page opens in your browser. Both files are in the out folder.
+    echo Done. The web page opens in your browser. The EPUB and the printable report are in the out folder too.
 )
 echo.
 pause

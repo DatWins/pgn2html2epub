@@ -6,6 +6,7 @@ Write one tidy PGN, run one command, and get:
 |---|---|
 | `out/<name>.html` | Interactive web page: live board on the right, every move clickable, side lines, ◀ ▶ keys, A−/A+, Dark mode, Hide board, works on phones |
 | `out/<name>.epub` | Kobo e-book: same text, main line in **bold blue**, a board diagram after each group of main-line moves, cover with the final position |
+| `out/<name>_report.html` | Printable report: one simple column with the moves, your comments and the "Stop here" boards. Open it and press Ctrl+P |
 
 This is the same layout as the O'Kelly – Miles game on my site
 (Move By Move Game Analysis).
@@ -76,11 +77,23 @@ Add `--stockfish` to have Stockfish check the main line:
 py make_game.py games\my-game.pgn --stockfish
 ```
 
-After every move that loses about a pawn or more, the page and the EPUB get
-a board (the python-chess board) with a **green arrow** for Stockfish's best
-move and a **red arrow** for the move played, plus a line like
-*Stockfish: 24.Nf3 was better (-0.7). After 24.Kg2: -4.4.* (+ is good for
-White, − for Black). Click the board on the web page to load that position.
+Before every main-line move that loses about a pawn or more, the web page,
+the EPUB and the report get a **"Stop here: 13.Nc4 (White) was a mistake"**
+card (a *blunder* when it loses 3 pawns or more), with:
+
+* the python-chess board: **green arrow** = Stockfish's best move,
+  **red arrow** = the move played;
+* the evaluation after the move (+ is good for White) and the centipawns lost;
+* Stockfish's top 3 moves in that position, each with its evaluation.
+
+At the end of each game a **"Final position: Stockfish's view"** card
+explains the result: the evaluation in words (e.g. *Black is clearly
+better*), the material count, a green arrow for the best move, and
+Stockfish's most likely continuation plus two other tries. On the web page
+those moves are clickable, so you can play them through on the live board.
+
+Your own note goes in the PGN as a normal comment after the move, so it stays
+with its game. Click the board on the web page to load that position.
 
 * The kit looks for Stockfish in `C:\stockfish\`. If yours is somewhere else:
   `py make_game.py games\my-game.pgn --stockfish "C:\path\to\stockfish.exe"`
@@ -97,10 +110,11 @@ illegal or mistyped, nothing is written and the script tells you which move
 and after which move it happened. Fix it in the PGN and run again. Usually
 it's a typo (`Nf6` for `Nd6`) or a side line in the wrong place.
 
-## Try the example
+## Try the examples
 
 ```
 py make_game.py examples\okelly-miles.pgn
+py make_game.py examples\donner-smyslov.pgn --stockfish
 ```
 
 ## Putting a game on the website

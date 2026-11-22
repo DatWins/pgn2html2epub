@@ -76,6 +76,39 @@ They're drawn in Lichess colours on the live board when you reach that move,
 on the start boards of chapters, and in the EPUB diagram for that move.
 The codes themselves never show as text.
 
+### Critical positions: `DIAGRAM`
+
+To mark a position to stop and think about, start a comment with
+**DIAGRAM** (in capitals), followed by the task:
+
+```
+17. Nc3 {DIAGRAM Black to find the plan [%csl Re5] [%cal Gd8d5]}
+```
+
+* The position after the move (here after 17.Nc3, Black to move) becomes a
+  **"Stop here: Black to find the plan"** card, with your arrows and circles.
+* On the web page the moves that follow are hidden behind a
+  **Show answer** button. They stay hidden up to your next comment, the next
+  card or the end of the game.
+* In the EPUB and the printable report the answer comes straight after,
+  under the word *Answer*.
+* `{DIAGRAM}` on its own gives "Stop here: Black to move" (or White).
+
+### Game phases
+
+To split one game into phases, add a `Phases` tag line at the top: the move
+where each phase starts, then its name, separated by commas:
+
+```
+[Phases "1 Opening, 13 Middlegame, 21 Transition to endgame"]
+```
+
+Each phase becomes a heading like *Middlegame (moves 13–20)*, a link in
+Contents and an EPUB chapter. Without the tag, answer **Y** to the phases
+question in `make_game.bat` (or add `--phases`) to use the standard split:
+Opening 1–5, Transition to middlegame 6–11, Middlegame 12–19, Transition to
+endgame 20–29, Endgame 30+. Your own `{ ## ... }` headings always win.
+
 ## 4. Speaker labels (who is talking)
 
 Start the comment with a name in **CAPITALS followed by a colon**:

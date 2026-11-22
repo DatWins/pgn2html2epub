@@ -64,6 +64,28 @@ were added to O'Kelly – Miles without saying so, and the user noticed.
 - Comment line breaks: wrapped lines are re-joined; blank lines, short
   lines, lines ending ':' and list lines keep their break.
 
+## Critical positions and the printable report
+- `{DIAGRAM task text [%csl ..][%cal ..]}` (uppercase DIAGRAM at the start of
+  a comment) → "Stop here: <task>" card of the current position with its
+  shapes. Web: following moves hidden in `.answer` behind a "Show answer"
+  button until the next comment after moves / next card / chapter / result.
+  EPUB + report: answer shown under an "Answer" label.
+- Stockfish cards ("Stop here: X (side) was a mistake/blunder", ≥300 cp =
+  blunder) come BEFORE the move; they list red/green arrow moves, eval after,
+  centipawns lost and the top 3 (multipv) moves. Green arrow = multipv no. 1.
+- Final position of each game (no children, not game over): multipv 3 at
+  depth+4; PV (10 plies, others 6) is added to the tree as side lines so it's
+  clickable; card shows eval + verdict() words + material_text() + lines,
+  placed before the result.
+- Phases (single games only): `[Phases "1 Opening, 13 Middlegame, ..."]` tag,
+  or `--phases` for DEFAULT_PHASES (1/6/12/20/30). Headings show the move
+  range, clipped to the game's last move. Skipped if the PGN has `##` headings.
+  Fixed numbers are only a rough guide - suggest a per-game Phases tag.
+- Every run also writes out/<name>_report.html: one printable column
+  (Writer mode "print"), python-chess SVG boards (position_svg draws the PGN's
+  arrows/circles), marked moves in red — the user's game_report.html style.
+  User notes come from PGN comments, never a NOTES dict in the script.
+
 ## Web page design (assets/template.html — keep it)
 - Sticky top bar: title, A− / A+, Dark (saved in localStorage, try/catch),
   Hide board (phones).

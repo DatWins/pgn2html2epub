@@ -336,17 +336,122 @@ def stockfish_mistakes(tree, main, engine_path, depth=18, threshold=100):
                     "best_sq": (best.from_square, best.to_square),
                     "played_sq": (chess.parse_square(node["from"]), chess.parse_square(node["to"])),
                     "before": show_eval(before_pov), "after": show_eval(after_pov),
+                    "loss": int(loss), "top": [],
                 }
+        # The final position of each game: why the game ended as it did
+        finals = {}
+        for k, path in enumerate(paths, 1):
+            last = path[-1]
+            if tree.nodes[last]["children"]:
+                continue
+            print(f"\r  Final position{'s' if len(paths) > 1 else ''}: {k}/{len(paths)}            ", end="", flush=True)
+            board = chess.Board(tree.nodes[last]["fen"])
+            if board.is_game_over():
+                continue
+            lines = engine.analyse(board, chess.engine.Limit(depth=depth + 4), multipv=3)
+            info = {"eval": None, "lines": [], "best_sq": None, "material": material_text(board)}
+            for r, ln in enumerate(lines):
+                pv = (ln.get("pv") or [])[: 10 if r == 0 else 6]
+                if not pv:
+                    continue
+                if r == 0:
+                    info["eval"], info["pov"] = show_eval(ln["score"]), ln["score"].white()
+                    info["best_sq"] = (pv[0].from_square, pv[0].to_square)
+                ids, b, at = [], board.copy(), last
+                for mv in pv:
+                    at = tree.play(at, b.san(mv), "")
+                    b.push(mv)
+                    ids.append(at)
+                info["lines"].append((ids, show_eval(ln["score"])))
+            if info["eval"]:
+                info["fen"] = tree.nodes[last]["fen"]
+                finals[last] = info
+        tree.sf_final = finals
+        # Stockfish's three best moves in each marked position
+        for k, (nid, info) in enumerate(flags.items(), 1):
+            print(f"\r  Top moves for the marked positions: {k}/{len(flags)}      ", end="", flush=True)
+            board = chess.Board(info["fen"])
+            lines = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=3)
+            for ln in lines:
+                if ln.get("pv"):
+                    mv = ln["pv"][0]
+                    label = f"{board.fullmove_number}{'.' if board.turn else '...'}{board.san(mv)}"
+                    info["top"].append((label, show_eval(ln["score"])))
+                    if len(info["top"]) == 1:               # keep the green arrow = Stockfish's no. 1 move
+                        info["best"], info["best_sq"] = label, (mv.from_square, mv.to_square)
     finally:
         engine.quit()
         print()
     return flags
 
 
+def material_text(board):
+    val = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+    w = sum(v * len(board.pieces(p, chess.WHITE)) for p, v in val.items())
+    b = sum(v * len(board.pieces(p, chess.BLACK)) for p, v in val.items())
+    if w == b:
+        return "Material is level."
+    side, d = ("White", w - b) if w > b else ("Black", b - w)
+    return f"{side} is ahead in material by {d} point{'s' if d > 1 else ''} (pawn 1, knight/bishop 3, rook 5, queen 9)."
+
+
+def verdict(pov):
+    """Stockfish's number in words."""
+    if pov.is_mate():
+        m = pov.mate()
+        return f"{'White' if m > 0 else 'Black'} has a forced mate in {abs(m)}." if m else "It's checkmate."
+    cp = pov.score() / 100
+    side = "White" if cp > 0 else "Black"
+    a = abs(cp)
+    if a < 0.5:
+        return "The position is about equal."
+    if a < 1.5:
+        return f"{side} is slightly better."
+    if a < 3:
+        return f"{side} is clearly better."
+    return f"{side} is winning."
+
+
+def final_svg(info, size=360):
+    import chess.svg
+    arrows = [chess.svg.Arrow(*info["best_sq"], color="green")] if info.get("best_sq") else []
+    return chess.svg.board(chess.Board(info["fen"]), arrows=arrows, size=size)
+
+
 def mistake_svg(info, size=360):
     import chess.svg
     arrows = [chess.svg.Arrow(*info["best_sq"], color="green"), chess.svg.Arrow(*info["played_sq"], color="red")]
     return chess.svg.board(chess.Board(info["fen"]), arrows=arrows, size=size)
+
+
+SVG_COLOURS = {"G": "#15781B", "R": "#882020", "B": "#003088", "Y": "#e68f00"}
+
+
+def position_svg(n, size=340):
+    """python-chess board of a position, with the PGN's arrows and circles."""
+    import chess.svg
+    arrows = [chess.svg.Arrow(chess.parse_square(a[1:3]), chess.parse_square(a[3:5]), color=SVG_COLOURS[a[0]] + "cc")
+              for a in n["arrows"]]
+    arrows += [chess.svg.Arrow(chess.parse_square(c[1:3]), chess.parse_square(c[1:3]), color=SVG_COLOURS[c[0]] + "cc")
+               for c in n["circles"]]                  # an arrow to its own square = a circle
+    lastmove = chess.Move(chess.parse_square(n["from"]), chess.parse_square(n["to"])) if n["from"] else None
+    return chess.svg.board(chess.Board(n["fen"]), arrows=arrows, lastmove=lastmove, size=size)
+
+
+DEFAULT_PHASES = "1 Opening, 6 Transition to middlegame, 12 Middlegame, 20 Transition to endgame, 30 Endgame"
+
+
+def parse_phases(text):
+    """'1 Opening, 6 Transition to middlegame, ...' -> [(1, 'Opening'), (6, 'Transition to middlegame'), ...]"""
+    out = []
+    for part in re.split(r"[,;]", text or ""):
+        m = re.match(r"\s*(\d+)\s*[.:)-]?\s*(.+?)\s*$", part)
+        if m:
+            out.append((int(m.group(1)), m.group(2)))
+    return sorted(out)
+
+
+DIAGRAM_MARK = re.compile(r"^\s*DIAGRAM\b[:\s\-–]*(.*)$", re.S)
 
 
 # --------------------------------------------------------------------------- names and titles
@@ -366,6 +471,15 @@ def surname(tag):
     return tag.split(",")[0].strip() if "," in tag else tag.split()[-1]
 
 
+def event_site(T):
+    """'Event · Site', without repeating a name (e.g. 'corr' for both)."""
+    parts = []
+    for x in (nice(T.get("Event")), nice(T.get("Site"))):
+        if x and x.lower() not in (p.lower() for p in parts):
+            parts.append(x)
+    return " · ".join(parts)
+
+
 def nice(v):
     return "" if not v or set(v) <= set("?.") else v
 
@@ -377,6 +491,14 @@ class Writer:
         self.out, self.toc, self.diagrams = [], [("top", "Introduction" if n_games == 1 else "Overview")], []
         self.speakers = {}
         self.sf_images = []
+        self.answer_open = False       # web page: moves hidden behind "Show answer"
+        self.answer_moves = False
+        self.n_mistakes = 0
+        self.last_main = None
+        self.final_images = []
+        self.phases = getattr(tree, "phases", [])
+        self.phase_at = 0
+        self.n_critical = 0
         self.has_speakers = bool(SPEAKER_SPLIT.search(" ".join(v for k, v in _walk(main) if k == "c")))
 
     # moves -----------------------------------------------------------------
@@ -384,8 +506,12 @@ class Writer:
         parts = []
         for k, nid in enumerate(ids):
             txt = self.t.text(nid) if (self.t.nodes[nid]["white"] or k == 0) else self.t.short(nid)
-            parts.append(f'<span class="mv">{esc(txt)}</span>' if self.mode == "epub"
-                         else f'<a class="mv" data-id="{nid}">{esc(txt)}</a>')
+            if self.mode == "print":
+                bad = " bl" if nid in getattr(self.t, "sf", {}) else ""
+                parts.append(f'<span class="mv{bad}">{esc(txt)}</span>')
+            else:
+                parts.append(f'<span class="mv">{esc(txt)}</span>' if self.mode == "epub"
+                             else f'<a class="mv" data-id="{nid}">{esc(txt)}</a>')
         return " ".join(parts)
 
     def variation(self, els):
@@ -428,6 +554,82 @@ class Writer:
                     html_parts.append(f'<p class="{"narr" if self.has_speakers else "cm"}">{br(part)}</p>')
         return html_parts, heading
 
+    # cards -------------------------------------------------------------------
+    def sf_card(self, nid):
+        """'Stop here' card for a move Stockfish marked: shown BEFORE the move."""
+        info, node = self.t.sf[nid], self.t.nodes[nid]
+        played = self.t.text(nid)
+        kind = "blunder" if info["loss"] >= 300 else "mistake"
+        side = "White" if node["white"] else "Black"
+        head = f"Stop here: {played} ({side}) was a {kind}"
+        top = "".join(f"<li>{esc(m)} ({esc(e)})</li>" for m, e in info["top"])
+        details = (f'<p><span class="sfr">Red arrow, played:</span> {esc(played)}<br/>'
+                   f'<span class="sfg">Green arrow, best:</span> {esc(info["best"])}</p>'
+                   f'<p><b>Eval after the move:</b> {esc(info["after"])} (+ is good for White)<br/>'
+                   f'<b>Centipawns lost:</b> {info["loss"]}</p>'
+                   + (f"<p><b>Stockfish's top moves here:</b></p><ol>{top}</ol>" if top else ""))
+        self.n_mistakes += 1
+        if self.mode == "epub":
+            self.sf_images.append(nid)
+            return (f'<div class="dia sf"><p class="sfh">{esc(head)}</p>'
+                    f'<img src="images/sf_{nid}.svg" alt="Stockfish diagram before {esc(played)}"/>'
+                    f'<div class="sfinfo">{details}</div></div>')
+        if self.mode == "print":
+            return f'<div class="card"><h3>{esc(head)}</h3><div class="board">{mistake_svg(info, 340)}</div>{details}</div>'
+        return (f'<figure class="dia sfcard" data-id="{node["parent"]}"><figcaption class="sfh">{esc(head)}</figcaption>'
+                f'<div class="sfsvg">{mistake_svg(info)}</div><div class="sfinfo">{details}</div></figure>')
+
+    def critical_card(self, nid, task):
+        """{DIAGRAM Black to find the plan} - a position to stop and think about."""
+        n = self.t.nodes[nid]
+        side = "White" if n["fen"].split()[1] == "w" else "Black"
+        head = f"Stop here: {task or side + ' to move'}"
+        self.n_critical += 1
+        if self.mode == "epub":
+            self.diagrams.append(nid)
+            return (f'<div class="dia crit"><p class="sfh">{esc(head)}</p><img src="images/{nid}.png" alt="{esc(head)}"/></div>'
+                    '<p class="anslabel">Answer</p>')
+        if self.mode == "print":
+            return (f'<div class="card crit"><h3>{esc(head)}</h3><div class="board">{position_svg(n)}</div></div>'
+                    '<p class="anslabel">Answer</p>')
+        self.answer_open, self.answer_moves = True, False
+        return (f'<figure class="dia crit" data-id="{nid}"><figcaption class="sfh">{esc(head)}</figcaption>'
+                f'<div class="sb" data-fen="{esc(n["fen"])}" data-sh="{shapes_code(n)}"></div></figure>'
+                '<div class="answer-wrap"><button class="reveal" type="button">Show answer</button><div class="answer" hidden>')
+
+    def final_card(self, nid):
+        """End of the game: Stockfish's verdict and likely continuation."""
+        info = self.t.sf_final[nid]
+        side = "White" if info["fen"].split()[1] == "w" else "Black"
+        head = f"Final position after {self.t.text(nid)}: Stockfish's view"
+        lines = ""
+        for r, (ids, ev) in enumerate(info["lines"]):
+            label = "Most likely continuation" if r == 0 else f"Other try {r}"
+            lines += f'<li><b>{label}</b> ({esc(ev)}): {self.moves(ids)}</li>'
+        details = (f'<p><b>Evaluation:</b> {esc(info["eval"])} (+ is good for White). {esc(verdict(info["pov"]))}<br/>'
+                   f'{esc(info["material"])}</p>'
+                   f'<p><span class="sfg">Green arrow:</span> Stockfish\'s best move for {side}.</p>'
+                   f'<ul class="pvs">{lines}</ul>')
+        if self.mode == "epub":
+            self.final_images.append(nid)
+            return (f'<div class="dia sf"><p class="sfh fin">{esc(head)}</p>'
+                    f'<img src="images/final_{nid}.svg" alt="Final position"/><div class="sfinfo">{details}</div></div>')
+        if self.mode == "print":
+            return f'<div class="card"><h3 class="fin">{esc(head)}</h3><div class="board">{final_svg(info, 340)}</div>{details}</div>'
+        return (f'<figure class="dia sfcard fincard" data-id="{nid}"><figcaption class="sfh fin">{esc(head)}</figcaption>'
+                f'<div class="sfsvg">{final_svg(info)}</div><div class="sfinfo">{details}</div></figure>')
+
+    def maybe_final(self):
+        nid = self.last_main
+        self.last_main = None
+        if nid and nid in getattr(self.t, "sf_final", {}):
+            self.out.append(self.final_card(nid))
+
+    def close_answer(self):
+        if self.answer_open:
+            self.out.append("</div></div>")
+            self.answer_open = self.answer_moves = False
+
     # whole body ------------------------------------------------------------
     def header_kicker(self):
         T = self.tags
@@ -435,7 +637,7 @@ class Writer:
             kind = "Lichess study" if nice(T.get("StudyName")) else "Collection"
             what = "chapters" if nice(T.get("StudyName")) else "games"
             return f"{kind} · {self.n_games} {what}"
-        return " · ".join(x for x in (nice(T.get("Event")), nice(T.get("Site"))) if x)
+        return event_site(T)
 
     def header(self):
         T = self.tags
@@ -443,7 +645,7 @@ class Writer:
             kicker = self.header_kicker()
             opening = ""
         else:
-            kicker = " · ".join(x for x in (nice(T.get("Event")), nice(T.get("Site"))) if x)
+            kicker = event_site(T)
             opening = nice(T.get("Opening")) + (f" ({T['ECO']})" if nice(T.get("ECO")) and nice(T.get("Opening")) else "")
         rows = []
         if self.n_games == 1:
@@ -469,6 +671,8 @@ class Writer:
 
     def build(self):
         out = self.out
+        mains = [v for k, v in self.main if k == "m"]
+        self.phase_end = int(self.t.nodes[self.t.nodes[mains[-1]]["parent"]]["fen"].split()[5]) if mains else 0
         out.append(self.header())
         out.append('<section id="intro">')
         run, lines, sec = [], [], 0
@@ -478,22 +682,26 @@ class Writer:
                 out.append('<div class="lines">' + "".join(f'<p class="var">{l}</p>' for l in lines) + "</div>")
                 lines.clear()
 
-        def flush_run():
+        def flush_run(diagram=True):
             if not run:
                 return
             flush_lines()
             out.append(f'<p class="ml">{self.moves(run)}</p>')
-            if self.mode == "epub":
+            if self.answer_open:
+                self.answer_moves = True
+            if self.mode == "epub" and diagram:
                 last = run[-1]
                 self.diagrams.append(last)
                 out.append(f'<div class="dia"><img src="images/{last}.png" alt="Diagram after {esc(self.t.text(last))}"/>'
                            f'<p class="cap">After {esc(self.t.text(last))}</p></div>')
             run.clear()
 
-        for kind, val in self.main:
+        for idx, (kind, val) in enumerate(self.main):
             if kind == "h":                                   # a new game / study chapter
                 flush_run()
                 flush_lines()
+                self.close_answer()
+                self.maybe_final()
                 name, root, gt = val
                 shown = no_emoji(name) if self.mode == "epub" else name
                 sid = f"s{sec}"
@@ -508,7 +716,9 @@ class Writer:
                 self.toc.append((sid, shown))
                 continue
             if kind == "sh":
-                if self.mode == "epub" and run and run[-1] == val:
+                nxt = self.main[idx + 1] if idx + 1 < len(self.main) else (None, "")
+                next_is_card = nxt[0] == "c" and DIAGRAM_MARK.match(nxt[1] or "")
+                if self.mode == "epub" and run and run[-1] == val and not next_is_card:
                     flush_run()
                 continue
             if kind == "start":                               # chapter starts from a set-up position
@@ -520,32 +730,57 @@ class Writer:
                     self.diagrams.append(val)
                     out.append(f'<div class="dia"><img src="images/{val}.png" alt="Starting position"/>'
                                f'<p class="cap">Start: {side} to move</p></div>')
+                elif self.mode == "print":
+                    out.append(f'<div class="card"><h3>Start: {side} to move</h3><div class="board">{position_svg(self.t.nodes[val], 300)}</div></div>')
                 else:
                     out.append(f'<figure class="dia" data-id="{val}"><div class="sb" data-fen="{esc(fen)}" data-sh="{shapes_code(self.t.nodes[val])}"></div>'
                                f'<figcaption>Start: {side} to move</figcaption></figure>')
                 continue
+            if kind == "m" and self.phases and self.phase_at < len(self.phases):
+                number = int(self.t.nodes[self.t.nodes[val]["parent"]]["fen"].split()[5])
+                if number >= self.phases[self.phase_at][0]:
+                    while self.phase_at + 1 < len(self.phases) and number >= self.phases[self.phase_at + 1][0]:
+                        self.phase_at += 1
+                    start, name = self.phases[self.phase_at]
+                    last = self.phase_end
+                    nxt = self.phases[self.phase_at + 1][0] - 1 if self.phase_at + 1 < len(self.phases) else last
+                    end = min(nxt, last)
+                    rng = f"move {start}" if end <= start else f"moves {start}–{end}"
+                    title = f"{name} ({rng})"
+                    flush_run()
+                    flush_lines()
+                    self.close_answer()
+                    sid = f"s{sec}"
+                    sec += 1
+                    out.append(f'</section><section id="{sid}"><h2>{esc(title)}</h2>')
+                    self.toc.append((sid, title))
+                    self.phase_at += 1
             if kind == "m":
                 flush_lines()
+                if val in getattr(self.t, "sf", {}):             # Stockfish card comes before the move
+                    flush_run(diagram=False)
+                    self.close_answer()
+                    out.append(self.sf_card(val))
                 run.append(val)
-                info = getattr(self.t, "sf", {}).get(val)
-                if info:
-                    flush_run()
-                    played = self.t.text(val)
-                    cap = (f'<span class="sfg">Stockfish: {esc(info["best"])}</span> was better ({esc(info["before"])}). '
-                           f'<span class="sfr">After {esc(played)}</span>: {esc(info["after"])}.')
-                    if self.mode == "epub":
-                        self.sf_images.append(val)
-                        out.append(f'<div class="dia sf"><img src="images/sf_{val}.svg" alt="Stockfish diagram before {esc(played)}"/>'
-                                   f'<p class="cap">{cap}</p></div>')
-                    else:
-                        out.append(f'<figure class="dia sfcard" data-id="{self.t.nodes[val]["parent"]}">'
-                                   f'<div class="sfsvg">{mistake_svg(info)}</div><figcaption>{cap}</figcaption></figure>')
+                self.last_main = val
                 continue
             elif kind == "c":
+                mark = DIAGRAM_MARK.match(val)
+                if mark:                                          # { DIAGRAM Black to find the plan }
+                    at = run[-1] if run else None
+                    flush_run(diagram=False)
+                    flush_lines()
+                    self.close_answer()
+                    if at is None:                                # at the very start of a game
+                        at = next((v[1] for v in self.main[idx::-1] if v[0] == "sh"), None) or self.t.root
+                    out.append(self.critical_card(at, mark.group(1).strip()))
+                    continue
                 flush_run()
                 flush_lines()
                 parts, heading = self.comment(val)
                 out.extend(parts)
+                if self.answer_open and self.answer_moves:
+                    self.close_answer()
                 if heading:
                     sid = f"s{sec}"
                     sec += 1
@@ -557,11 +792,15 @@ class Writer:
             elif kind == "r":
                 flush_run()
                 flush_lines()
+                self.close_answer()
+                self.maybe_final()
                 if val == "*":
                     continue
                 out.append(f'<p class="result">{esc(val)}</p>')
         flush_run()
         flush_lines()
+        self.close_answer()
+        self.maybe_final()
         out.append("</section>")
         return "\n".join(out)
 
@@ -619,19 +858,81 @@ def make_html(tree, main, tags, slug, n_games=1):
     page = (ASSETS / "template.html").read_text(encoding="utf-8")
     page = page.replace("%%TITLE%%", esc(full_title)).replace("%%TOC%%", toc)
     page = page.replace("<!--BODY-->", body).replace("/*NODES*/", data)
-    if getattr(tree, "sf", None):
-        page = page.replace("</head>", SF_CSS + "</head>", 1)
+    page = page.replace("</head>", CARD_CSS + "</head>", 1).replace("</body>", REVEAL_JS + "</body>", 1)
     return page
 
 
-SF_CSS = """<style>
-figure.sfcard{width:auto;max-width:400px}
+CARD_CSS = """<style>
+figure.sfcard,figure.crit{width:auto;max-width:420px;border:1px solid var(--line,#ccc);border-radius:8px;padding:12px 14px;background:var(--card,transparent)}
+figure.sfcard figcaption.sfh,figure.crit figcaption.sfh{font-family:system-ui,"Segoe UI",sans-serif;font-weight:700;font-size:.8em;color:#b00020;margin:0 0 8px;text-align:left}
+figure.crit figcaption.sfh,figure.fincard figcaption.sfh{color:var(--main,#1f4fa3)}
+.sfinfo ul.pvs{margin:.3em 0 0 1.1em;padding:0}.sfinfo ul.pvs li{margin:.25em 0}
+.sfinfo a.mv{font-weight:600}
 .sfsvg svg{display:block;width:100%;max-width:360px;height:auto}
-figure.sfcard figcaption{font-size:.8em;font-weight:500;color:var(--ink,#222);line-height:1.45}
+.sfinfo{font-family:system-ui,"Segoe UI",sans-serif;font-size:.72em;line-height:1.5;margin-top:8px;color:var(--ink,#222)}
+.sfinfo p{margin:.35em 0}.sfinfo ol{margin:.2em 0 .2em 1.4em;padding:0}
 .sfg{color:#1b7a2e;font-weight:700}.sfr{color:#b00020;font-weight:700}
-:root[data-theme="dark"] .sfg{color:#6fd08a}:root[data-theme="dark"] .sfr{color:#ff7b8a}
+:root[data-theme="dark"] .sfg{color:#6fd08a}:root[data-theme="dark"] .sfr,:root[data-theme="dark"] figure.sfcard figcaption.sfh{color:#ff7b8a}
+.answer-wrap{margin:.6em 0 1.2em}
+button.reveal{font:600 .8em system-ui,"Segoe UI",sans-serif;padding:8px 16px;border-radius:8px;border:1.5px solid var(--main,#1f4fa3);background:transparent;color:var(--main,#1f4fa3);cursor:pointer}
 </style>
 """
+REVEAL_JS = """<script>
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button.reveal');if(!b)return;
+var a=b.nextElementSibling;if(a){a.hidden=false;}b.remove();});
+</script>
+"""
+
+
+REPORT_CSS = """
+body { font-family: Georgia, serif; max-width: 820px; margin: 0 auto; padding: 16px; color: #111; line-height: 1.5; }
+.kicker { font: bold .75em system-ui, sans-serif; text-transform: uppercase; color: #555; letter-spacing: .05em; }
+h1 { font-size: 1.5em; margin: 4px 0; }
+h2 { font-size: 1.2em; margin: 1.2em 0 .4em; }
+.dek, .gamehead, .byline { color: #555; margin: 2px 0; }
+.gamehead div { display: inline; margin-right: 1em; }
+.legend { font-size: 0.9em; color: #555; }
+p.ml { margin: .6em 0 .3em; }
+.mv.bl { color: #b00020; font-weight: bold; }
+.lines { margin: .2em 0 .4em 1em; font-size: .92em; color: #444; }
+.lines p { margin: .1em 0; }
+.vc, .narr { font-style: italic; color: #444; }
+.spk { font: bold .78em system-ui, sans-serif; text-transform: uppercase; margin-right: 4px; }
+.card { border: 1px solid #999; border-radius: 6px; padding: 12px; margin: 16px 0; break-inside: avoid; page-break-inside: avoid; }
+.card h3 { margin: 0 0 8px 0; font-size: 1.05em; }
+.card.crit h3, .card h3.fin { color: #1f4fa3; }
+.card ul.pvs { margin: 4px 0 8px 20px; padding: 0; }
+.board svg { display: block; max-width: 100%; height: auto; }
+.sfg { color: #1b7a2e; font-weight: bold; }
+.sfr { color: #b00020; font-weight: bold; }
+.card ol { margin: 4px 0 8px 20px; padding: 0; }
+.anslabel { font: bold .8em system-ui, sans-serif; text-transform: uppercase; color: #555; letter-spacing: .05em; margin: .6em 0 0; }
+p.result { font-weight: bold; text-align: center; }
+@media print { body { font-size: 11pt; } }
+"""
+
+
+def make_report(tree, main, tags, n_games=1):
+    """One plain column for printing (Ctrl+P), like game_report.html."""
+    w = Writer(tree, main, tags, "print", n_games)
+    body = w.build()
+    body = re.sub(r"</?section[^>]*>", "", body)
+    legend = ""
+    if getattr(tree, "sf", None) is not None and tree.sf is not None and w.n_mistakes:
+        legend = ('<p class="legend">Each Stockfish diagram shows the position before the marked move. '
+                  "Green arrow = Stockfish's best move. Red arrow = the move played. "
+                  "Stockfish's top moves are listed with the evaluation after each one.</p>")
+    footer = []
+    if w.n_critical:
+        footer.append(f"Critical positions: {w.n_critical}.")
+    if getattr(tree, "sf_ran", False):
+        footer.append(f"Mistakes marked by Stockfish: {w.n_mistakes}.")
+    i = body.find("</header>") + len("</header>")
+    body = body[:i] + legend + body[i:]
+    return ("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            f"<title>{esc(title_of(tags))}</title>\n<style>{REPORT_CSS}</style>\n</head><body>\n{body}\n"
+            + (f'<p class="legend">{" ".join(footer)}</p>' if footer else "") + "\n</body></html>\n")
 
 
 # --------------------------------------------------------------------------- board pictures
@@ -747,7 +1048,7 @@ def cover_image(tags, final_fen, caption, kicker=None):
     d = ImageDraw.Draw(img)
     y = 80
     if kicker is None:
-        kicker = " · ".join(x for x in (nice(tags.get("Event")), nice(tags.get("Site"))) if x)
+        kicker = event_site(tags)
     kicker = no_emoji(kicker).upper()
     if kicker:
         for ln in wrap(d, kicker, font(24, True), W - 120):
@@ -796,7 +1097,11 @@ p.result{font-weight:bold;font-size:1.2em;text-align:center}
 .dia{text-align:center;margin:1em 0;page-break-inside:avoid}
 .dia img{width:85%;max-width:430px}
 .cap{font-family:sans-serif;font-size:.85em;font-weight:bold;color:#1f4fa3;text-align:center;margin:.2em 0 0}
-.dia.sf .cap{color:#222;font-weight:normal}
+.sfh{font-family:sans-serif;font-weight:bold;color:#b00020;margin:.3em 0}
+.dia.crit .sfh,.sfh.fin{color:#1f4fa3}
+.sfinfo{font-family:sans-serif;font-size:.85em;text-align:left;margin:.4em 0}
+.sfinfo p{margin:.25em 0}
+.anslabel{font-family:sans-serif;font-weight:bold;font-size:.85em;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:.8em 0 0}
 .sfg{color:#1b7a2e;font-weight:bold}.sfr{color:#b00020;font-weight:bold}
 """
 
@@ -851,6 +1156,8 @@ def make_epub(tree, main, tags, slug, out_path, n_games=1):
     creator = " and ".join(x for x in (person(tags.get("White")), person(tags.get("Black"))) if x) if n_games == 1 else ""
     if not creator and nice(tags.get("Annotator")):
         creator = tags["Annotator"].rstrip("/").rsplit("/", 1)[-1]
+    for nid in w.final_images:
+        images[f"final_{nid}.svg"] = ('<?xml version="1.0" encoding="utf-8"?>\n' + final_svg(tree.sf_final[nid], 430)).encode("utf-8")
     for nid in w.sf_images:
         images[f"sf_{nid}.svg"] = ('<?xml version="1.0" encoding="utf-8"?>\n' + mistake_svg(tree.sf[nid], 430)).encode("utf-8")
     manifest = "\n".join(
@@ -899,7 +1206,7 @@ def make_epub(tree, main, tags, slug, out_path, n_games=1):
 
 # --------------------------------------------------------------------------- main
 def main():
-    args, use_sf, sf_path, depth, open_page = [], False, None, 18, False
+    args, use_sf, sf_path, depth, open_page, phases = [], False, None, 18, False, None
     argv = sys.argv[1:]
     i = 0
     while i < len(argv):
@@ -911,6 +1218,8 @@ def main():
                 i += 1
         elif a == "--open":
             open_page = True
+        elif a == "--phases":
+            phases = DEFAULT_PHASES
         elif a == "--depth" and i + 1 < len(argv):
             depth = int(argv[i + 1])
             i += 1
@@ -953,7 +1262,14 @@ def main():
         if len(errors) > 1:
             print(f"  ({len(errors) - 1} more problem(s) after it, often caused by the first one)")
         sys.exit(1)
-    tree.sf = {}
+    moves = sum(1 for x in tree.nodes.values() if x["parent"])   # before Stockfish adds its lines
+    tree.phases = []
+    if len(games) == 1:
+        has_own = any(k == "c" and "##" in v for k, v in mainline)
+        spec = nice(tags.get("Phases")) or phases
+        if spec and not has_own:                     # your own { ## headings } always win
+            tree.phases = parse_phases(spec)
+    tree.sf, tree.sf_final = {}, {}
     if use_sf:
         engine_path = find_stockfish(sf_path)
         if not engine_path:
@@ -962,17 +1278,19 @@ def main():
             sys.exit(1)
         print(f"Running Stockfish ({engine_path}) - this takes a few minutes for a long game...")
         tree.sf = stockfish_mistakes(tree, mainline, engine_path, depth)
-        print(f"  {len(tree.sf)} mistake(s) marked with a diagram.")
+        tree.sf_ran = True
+        print(f"\n  {len(tree.sf)} mistake(s) marked with a diagram.")
     slug = re.sub(r"[^a-z0-9_]+", "-", src.stem.lower()).strip("-") or "game"
     out = KIT / "out"
     out.mkdir(exist_ok=True)
     (out / f"{slug}.html").write_text(make_html(tree, mainline, tags, slug, len(games)), encoding="utf-8")
     n = make_epub(tree, mainline, tags, slug, out / f"{slug}.epub", len(games))
-    moves = sum(1 for x in tree.nodes.values() if x["parent"])
+    (out / f"{slug}_report.html").write_text(make_report(tree, mainline, tags, len(games)), encoding="utf-8")
     what = f"{len(games)} games/chapters, " if len(games) > 1 else ""
     print(f"OK - {what}{moves} moves checked (main line and side lines), {n} diagrams.")
     print(f"  web page: {out / (slug + '.html')}")
     print(f"  EPUB:     {out / (slug + '.epub')}")
+    print(f"  report:   {out / (slug + '_report.html')}   (one column, for printing with Ctrl+P)")
     if open_page:                                    # used by make_game.bat
         import webbrowser
         webbrowser.open((out / f"{slug}.html").resolve().as_uri())
