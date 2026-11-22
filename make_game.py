@@ -194,6 +194,7 @@ def chapter_name(tags, k):
         return ev[len(study) + 1:].strip()
     if nice(tags.get("White")) and nice(tags.get("Black")):
         yr = nice(tags.get("Date"))[:4].strip("?.")
+        yr = "" if yr and yr in ev else yr            # the event name may already have the year
         return f"{surname(tags['White'])} – {surname(tags['Black'])}" + (f", {ev}" if ev else "") + (f" {yr}" if yr else "")
     return ev or f"Game {k}"
 
@@ -1256,6 +1257,9 @@ def main():
         for k in ("Event", "Site", "Opening", "ECO", "Result", "White", "Black", "Date"):
             tags.pop(k, None)
         tags["Date"] = games[0][0].get("Date", "")
+        if not nice(tags.get("Title")) and not nice(tags.get("StudyName")):
+            # no title in the PGN: use the file name, e.g. Sicilian_Taimanov_5a6_Systems -> Sicilian Taimanov 5a6 Systems
+            tags["Title"] = re.sub(r"[_]+", " ", src.stem).strip() or "Chess games"
     if errors:
         print("Stopped - fix this move in the PGN first:")
         print("  -", errors[0])
