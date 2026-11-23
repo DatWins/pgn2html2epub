@@ -61,8 +61,8 @@ were added to O'Kelly – Miles without saying so, and the user noticed.
   (clickable, loads the position); separate .svg images in the EPUB.
 - The user likes this board style (from their analyze_game.py chat).
 - Default engine search: C:\stockfish\*.exe, then PATH.
-- Comment line breaks: wrapped lines are re-joined; blank lines, short
-  lines, lines ending ':' and list lines keep their break.
+- Comment line breaks: an indented next line = wrapped continuation (tidy
+  PGN) -> joined; any other single newline -> <br/>; blank line -> new <p>.
 
 ## Critical positions and the printable report
 - `{DIAGRAM task text [%csl ..][%cal ..]}` (uppercase DIAGRAM at the start of

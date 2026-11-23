@@ -62,20 +62,6 @@ def read_games(text):
     return games
 
 
-def join_wrapped(text):
-    """Notepad-style wrapped lines become one paragraph again; deliberate breaks stay:
-    blank lines, short lines, lines ending with ':' and list lines (1. / - / *)."""
-    out = []
-    for para in text.split("\n\n"):
-        lines = para.split("\n")
-        joined = lines[0]
-        for prev, line in zip(lines, lines[1:]):
-            keep = len(prev) < 50 or prev.endswith(":") or re.match(r"(\d+[.)]|[-*•])\s", line)
-            joined += ("\n" if keep else " ") + line
-        out.append(joined)
-    return "\n\n".join(out)
-
-
 def tokenize(movetext):
     toks, i = [], 0
     while i < len(movetext):
@@ -90,10 +76,13 @@ def tokenize(movetext):
             if arrows or circles:                          # Lichess arrows / circles
                 toks.append(("sh", (arrows, circles)))
             body = re.sub(r"\[%[^\]]*\]", "", raw)         # the codes themselves aren't text
-            body = re.sub(r"[ \t\r]+", " ", body)
-            body = re.sub(r" ?\n ?", "\n", body).strip()            # keep line breaks the author typed
+            body = body.replace("\r", "")
+            # Line breaks: an INDENTED next line is a wrapped continuation (tidy PGN) -> same paragraph.
+            # Any other line break was typed on purpose (Lichess, Notepad) -> kept; a blank line = new paragraph.
+            body = re.sub(r"[ \t]*\n[ \t]+(?=\S)", " ", body)
+            body = re.sub(r"[ \t]+", " ", body)
+            body = re.sub(r" ?\n ?", "\n", body).strip()
             body = re.sub(r"\n{3,}", "\n\n", body)
-            body = join_wrapped(body)
             if body:
                 toks.append(("c", body))
             i = j + 1

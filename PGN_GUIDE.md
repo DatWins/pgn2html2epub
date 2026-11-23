@@ -55,6 +55,14 @@ move it follows.
 4. g3 { This is a normal comment. }
 ```
 
+**Paragraphs and line breaks inside a comment:**
+
+* A **blank line** starts a new paragraph.
+* A **single line break** (Enter once) starts a new line in the same
+  paragraph, which is good for lists and headings like `TRANSLATOR'S PREFACE`.
+* A line that starts with **spaces** is treated as the same sentence
+  continuing (that's how tidy PGNs wrap long comments).
+
 Lichess codes inside comments, like `[%cal Ge5d4]` or `[%clk 0:05:00]`, are
 removed automatically.
 
