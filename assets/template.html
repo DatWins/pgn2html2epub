@@ -31,8 +31,8 @@ button:disabled{opacity:.35;cursor:default}
 .wrap{display:grid;grid-template-columns:230px minmax(0,1fr) auto;align-items:start}
 nav.toc{position:sticky;top:49px;height:calc(100vh - 49px);overflow:auto;padding:18px 14px;border-right:1px solid var(--line);background:var(--side);font-family:system-ui,"Segoe UI",sans-serif;font-size:15px}
 nav.toc .h{font-weight:700;color:var(--muted);text-transform:uppercase;font-size:12px;letter-spacing:.06em;margin-bottom:8px}
-nav.toc a{display:block;padding:7px 10px;border-radius:6px;color:var(--ink);text-decoration:none;cursor:pointer}
-nav.toc a:hover,nav.toc a.on{background:var(--hlink);color:var(--main)}
+nav.toc a{display:block;padding:8px 10px 8px 12px;margin:2px 0;border-radius:6px;border-left:4px solid transparent;color:var(--ink);font-weight:600;text-decoration:none;cursor:pointer;line-height:1.35}
+nav.toc a:hover{background:var(--hlink);color:var(--main)}nav.toc a.on{background:var(--main);color:#fff;font-weight:700;border-left-color:#f2b500}:root[data-theme="dark"] nav.toc a.on{color:#111}
 main{padding:28px 40px 120px;max-width:44em;margin:0 auto;width:100%}
 aside.bp{position:sticky;top:49px;padding:16px 20px;border-left:1px solid var(--line);height:calc(100vh - 49px);overflow:auto;width:calc(var(--bw) + 70px)}
 :root{--bw:min(44vw, calc(100vh - 290px), 680px)}
@@ -2064,7 +2064,7 @@ const setDark=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#da
 let dk=store.get('dark')==='1';setDark(dk);$('#dark').onclick=()=>{dk=!dk;setDark(dk)};
 // contents highlight
 const secs=$$('nav.toc a').map(a=>document.getElementById(a.dataset.t));
-addEventListener('scroll',()=>{let on=0;secs.forEach((s,i)=>{if(s.getBoundingClientRect().top<160)on=i});$$('nav.toc a').forEach((a,i)=>a.classList.toggle('on',i===on))},{passive:true});
+const spy=()=>{let on=0;secs.forEach((s,i)=>{if(s&&s.getBoundingClientRect().top<160)on=i});if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)on=secs.length-1;$$('nav.toc a').forEach((a,i)=>{const was=a.classList.contains('on');a.classList.toggle('on',i===on);if(i===on&&!was&&a.scrollIntoView){const n=a.closest('nav.toc');if(n&&(a.offsetTop<n.scrollTop||a.offsetTop>n.scrollTop+n.clientHeight-40))n.scrollTop=a.offsetTop-n.clientHeight/3}})};addEventListener('scroll',spy,{passive:true});setTimeout(spy,400);
 const saved=store.get('pos_'+SLUG); go(saved&&NODES[saved]?saved:FIRST,true);
 })();
 </script>
