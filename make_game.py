@@ -898,6 +898,7 @@ h2 { font-size: 1.2em; margin: 1.2em 0 .4em; }
 p.ml { margin: .6em 0 .3em; }
 .mv.bl { color: #b00020; font-weight: bold; }
 .lines { margin: .2em 0 .4em 1em; font-size: .92em; color: #444; }
+.lines .mv { font-weight: bold; color: #111; }
 .lines p { margin: .1em 0; }
 .vc, .narr { font-style: italic; color: #444; }
 .spk { font: bold .78em system-ui, sans-serif; text-transform: uppercase; margin-right: 4px; }
@@ -1096,6 +1097,7 @@ p.ml .mv{color:#1f4fa3}
 .narr{font-style:italic;color:#444}
 .lines{border-left:3px solid #ccc;padding-left:.8em;margin:.6em 0}
 .lines p.var{margin:.2em 0;font-size:.95em;color:#333}
+.lines .mv{font-weight:bold;color:#000}
 .vc{font-style:italic;color:#555}
 p.result{font-weight:bold;font-size:1.2em;text-align:center}
 .dia{text-align:center;margin:1em 0;page-break-inside:avoid}
